@@ -61,111 +61,125 @@ jobs:
           
           BASE_URL = "http://localhost:8000"
           
-          def request_json(url, payload=None):
+          def request_json(path, payload=None):
           
               data = None
               headers = {}
           
               if payload is not None:
+          
                   data = json.dumps(payload).encode("utf-8")
+          
                   headers["Content-Type"] = "application/json"
           
               request = urllib.request.Request(
-                  url,
+                  BASE_URL + path,
                   data=data,
                   headers=headers
               )
           
               try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      return json.loads(response.read().decode("utf-8"))
+          
+                  with urllib.request.urlopen(
+                      request,
+                      timeout=30
+                  ) as response:
+          
+                      body = json.loads(
+                          response.read().decode("utf-8")
+                      )
+          
+                      return response.status, body
           
               except urllib.error.HTTPError as error:
-                  body = error.read().decode("utf-8")
+          
                   raise RuntimeError(
-                      f"HTTP {error.code}: {body}"
+                      f"HTTP {error.code}: "
+                      + error.read().decode("utf-8")
                   )
           
-          # 1. Verify backend health
+          # 1. Verify production health
           
-          health = request_json(f"{BASE_URL}/health")
+          status, health = request_json("/health")
           
-          print("Health response:")
-          print(json.dumps(health, indent=2))
-          
+          assert status == 200
           assert health["status"] == "healthy"
           assert health["model_loaded"] is True
           
-          # 2. Read API schema
+          print("Health endpoint verified")
           
-          schema = request_json(f"{BASE_URL}/openapi.json")
-          
-          # 3. Locate prediction endpoint
-          
-          prediction_path = None
-          
-          for path, methods in schema["paths"].items():
-          
-              if "post" in methods:
-          
-                  if path in ["/predict", "/api/predict"]:
-                      prediction_path = path
-                      break
-          
-          assert prediction_path is not None, (
-              "Direct prediction endpoint not found. "
-              f"Available endpoints: {list(schema['paths'].keys())}"
-          )
-          
-          print("Prediction endpoint:", prediction_path)
-          
-          # 4. Send real ticket text
+          # 2. Prepare complete ticket request
           
           ticket = {
-              "text": "My laptop cannot connect to WiFi."
+              "subject": "Laptop WiFi issue",
+              "description": (
+                  "My laptop cannot connect to WiFi."
+              ),
+              "customer_name": "Runtime Test",
+              "customer_email": "runtime@example.com",
+              "priority": "Medium"
           }
           
-          result = request_json(
-              f"{BASE_URL}{prediction_path}",
+          # 3. Create ticket through production API
+          
+          status, result = request_json(
+              "/api/tickets",
               ticket
           )
           
           print("Production prediction response:")
           print(json.dumps(result, indent=2))
           
-          # 5. Extract predicted category
+          # 4. Verify ticket creation
           
-          assert isinstance(result, dict)
-          assert len(result) > 0
-          
-          label = None
-          
-          for key in ["label", "category", "prediction", "predicted_label"]:
-          
-              if key in result and isinstance(result[key], str):
-                  label = result[key]
-                  break
-          
-          assert label is not None, (
-              "Prediction response does not contain a recognized label"
+          assert status == 201, (
+              f"Expected HTTP 201, received {status}"
           )
           
-          assert label == "IT Support", (
-              f"Unexpected prediction: {label}"
+          # 5. Verify actual model prediction
+          
+          assert "predicted_queue" in result
+          
+          assert result["predicted_queue"] == "IT Support", (
+              "Unexpected predicted queue: "
+              + str(result["predicted_queue"])
           )
           
-          # 6. Validate confidence if returned
+          # 6. Verify confidence
           
-          if "confidence" in result:
+          confidence = result["confidence"]
           
-              confidence = result["confidence"]
+          assert isinstance(confidence, (int, float))
+          assert 0 <= confidence <= 1
           
-              assert isinstance(confidence, (int, float))
-              assert 0 <= confidence <= 1
+          # 7. Verify routing threshold logic
           
-              print("Confidence:", confidence)
+          needs_review = result["needs_review"]
+          assigned_queue = result["assigned_queue"]
           
-          print("Actual ticket prediction: PASSED")
+          if confidence < 0.60:
+          
+              assert needs_review is True
+              assert assigned_queue == "Manual Review"
+          
+          else:
+          
+              assert needs_review is False
+              assert assigned_queue == "IT Support"
+          
+          # 8. Verify database-generated ticket
+          
+          assert result["id"] > 0
+          assert result["ticket_number"].startswith("TKT-")
+          assert isinstance(result["top_predictions"], list)
+          assert result["inference_latency_ms"] >= 0
+          
+          print("Predicted queue:", result["predicted_queue"])
+          print("Assigned queue:", assigned_queue)
+          print("Confidence:", confidence)
+          print("Ticket number:", result["ticket_number"])
+          
+          print("ACTUAL_TICKET_PREDICTION_PASSED")
           
           PY
       - name: Show container logs
