@@ -1,0 +1,9 @@
+{
+  "accuracy": 0.6046511627906976,
+  "macro_f1": 0.5951920351170016,
+  "train_loss": 0.01592517619441084,
+  "train_seconds": 245.61846232414246,
+  "class_weighting": false,
+  "best_epoch": 19,
+  "best_val_macro_f1": 0.5875626759389444
+}

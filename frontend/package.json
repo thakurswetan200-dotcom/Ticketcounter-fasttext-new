@@ -1,0 +1,27 @@
+{
+  "name": "ticketrouter-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "lint": "eslint .",
+    "build": "node ./node_modules/vite/bin/vite.js build"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "latest",
+    "axios": "^1.23.0",
+    "lucide-react": "^1.96.0",
+    "react": "latest",
+    "react-dom": "latest",
+    "recharts": "^3.11.3",
+    "vite": "latest"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.1"
+  }
+}
