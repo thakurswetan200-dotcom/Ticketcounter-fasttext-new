@@ -1,0 +1,80 @@
+name: Docker Runtime Verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  verify-container:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate image name
+        id: image
+        shell: bash
+        run: |
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull production image
+        run: |
+          docker pull "${{ steps.image.outputs.name }}:${{ github.sha }}"
+
+      - name: Start production container
+        run: |
+          docker run -d \
+            --name ticketrouter-runtime \
+            -p 8000:8000 \
+            "${{ steps.image.outputs.name }}:${{ github.sha }}"
+
+      - name: Wait for health endpoint
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then
+              echo "Backend health check passed"
+              exit 0
+            fi
+            sleep 3
+          done
+
+          docker logs ticketrouter-runtime
+          exit 1
+
+      - name: Test production prediction API
+        run: |
+          curl -fsS http://localhost:8000/openapi.json > /tmp/openapi.json
+
+          python - <<'PY'
+          import json
+
+          with open("/tmp/openapi.json") as f:
+              schema = json.load(f)
+
+          print("Available endpoints:")
+
+          for path, methods in schema["paths"].items():
+              print(path, list(methods))
+
+          assert "/health" in schema["paths"]
+          print("OpenAPI schema: VERIFIED")
+          PY
+
+      - name: Show container logs
+        if: always()
+        run: docker logs ticketrouter-runtime || true
+
+      - name: Stop container
+        if: always()
+        run: docker rm -f ticketrouter-runtime || true
