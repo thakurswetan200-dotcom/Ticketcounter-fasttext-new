@@ -54,23 +54,120 @@ jobs:
 
       - name: Test production prediction API
         run: |
-          curl -fsS http://localhost:8000/openapi.json > /tmp/openapi.json
-
           python - <<'PY'
           import json
-
-          with open("/tmp/openapi.json") as f:
-              schema = json.load(f)
-
-          print("Available endpoints:")
-
+          import urllib.request
+          import urllib.error
+          
+          BASE_URL = "http://localhost:8000"
+          
+          def request_json(url, payload=None):
+          
+              data = None
+              headers = {}
+          
+              if payload is not None:
+                  data = json.dumps(payload).encode("utf-8")
+                  headers["Content-Type"] = "application/json"
+          
+              request = urllib.request.Request(
+                  url,
+                  data=data,
+                  headers=headers
+              )
+          
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      return json.loads(response.read().decode("utf-8"))
+          
+              except urllib.error.HTTPError as error:
+                  body = error.read().decode("utf-8")
+                  raise RuntimeError(
+                      f"HTTP {error.code}: {body}"
+                  )
+          
+          # 1. Verify backend health
+          
+          health = request_json(f"{BASE_URL}/health")
+          
+          print("Health response:")
+          print(json.dumps(health, indent=2))
+          
+          assert health["status"] == "healthy"
+          assert health["model_loaded"] is True
+          
+          # 2. Read API schema
+          
+          schema = request_json(f"{BASE_URL}/openapi.json")
+          
+          # 3. Locate prediction endpoint
+          
+          prediction_path = None
+          
           for path, methods in schema["paths"].items():
-              print(path, list(methods))
-
-          assert "/health" in schema["paths"]
-          print("OpenAPI schema: VERIFIED")
+          
+              if "post" in methods:
+          
+                  if path in ["/predict", "/api/predict"]:
+                      prediction_path = path
+                      break
+          
+          assert prediction_path is not None, (
+              "Direct prediction endpoint not found. "
+              f"Available endpoints: {list(schema['paths'].keys())}"
+          )
+          
+          print("Prediction endpoint:", prediction_path)
+          
+          # 4. Send real ticket text
+          
+          ticket = {
+              "text": "My laptop cannot connect to WiFi."
+          }
+          
+          result = request_json(
+              f"{BASE_URL}{prediction_path}",
+              ticket
+          )
+          
+          print("Production prediction response:")
+          print(json.dumps(result, indent=2))
+          
+          # 5. Extract predicted category
+          
+          assert isinstance(result, dict)
+          assert len(result) > 0
+          
+          label = None
+          
+          for key in ["label", "category", "prediction", "predicted_label"]:
+          
+              if key in result and isinstance(result[key], str):
+                  label = result[key]
+                  break
+          
+          assert label is not None, (
+              "Prediction response does not contain a recognized label"
+          )
+          
+          assert label == "IT Support", (
+              f"Unexpected prediction: {label}"
+          )
+          
+          # 6. Validate confidence if returned
+          
+          if "confidence" in result:
+          
+              confidence = result["confidence"]
+          
+              assert isinstance(confidence, (int, float))
+              assert 0 <= confidence <= 1
+          
+              print("Confidence:", confidence)
+          
+          print("Actual ticket prediction: PASSED")
+          
           PY
-
       - name: Show container logs
         if: always()
         run: docker logs ticketrouter-runtime || true
