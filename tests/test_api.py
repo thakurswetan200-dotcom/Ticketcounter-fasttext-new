@@ -28,6 +28,15 @@ def client(tmp_path, monkeypatch):
                 "inference_latency_ms": 5.0,
             }
 
+    # Install mock predictor before FastAPI startup.
+    import importlib
+    main_module = importlib.import_module("app.main")
+    monkeypatch.setattr(
+        main_module,
+        "TicketPredictor",
+        MockPredictor
+    )
+
     with TestClient(app) as test_client:
         # Override the real predictor after FastAPI lifespan startup
         app.state.predictor = MockPredictor()
